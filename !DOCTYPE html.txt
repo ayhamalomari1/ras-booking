@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <style>
+    :root { --blue:#00629B; --bg:#f3f6f9; --line:#d9e1e8; --txt:#1d2733; --muted:#5d6b78; --err:#b42318; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:Tahoma, "Segoe UI", Arial, sans-serif; background:var(--bg); color:var(--txt); }
+    .wrap { max-width:720px; margin:0 auto; padding:20px 14px 40px; }
+    header { background:var(--blue); color:#fff; border-radius:12px; padding:18px 20px; margin-bottom:14px; }
+    header h1 { margin:0 0 6px; font-size:19px; }
+    header p { margin:0; opacity:.9; font-size:14px; }
+    .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:18px; margin-bottom:14px; }
+    h2 { font-size:16px; margin:0 0 12px; }
+    .tabs { display:flex; gap:8px; margin-bottom:12px; }
+    .tab { flex:1; padding:10px; border:1px solid var(--line); background:#fff; border-radius:8px; cursor:pointer; font:inherit; }
+    .tab.active { background:var(--blue); color:#fff; border-color:var(--blue); }
+    .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:8px; }
+    .slot { padding:10px 6px; border:1px solid var(--line); border-radius:8px; background:#fff; cursor:pointer; text-align:center; font:inherit; }
+    .slot .t { display:block; font-weight:bold; font-size:14px; }
+    .slot .r { display:block; font-size:12px; color:var(--muted); margin-top:3px; }
+    .slot.sel { border-color:var(--blue); box-shadow:inset 0 0 0 2px var(--blue); background:#eef6fb; }
+    .slot:disabled { background:#f1f1f1; color:#a0a0a0; cursor:not-allowed; }
+    .slot:disabled .r { color:#a0a0a0; }
+    label { display:block; font-size:14px; margin:12px 0 4px; }
+    input { width:100%; padding:10px; border:1px solid var(--line); border-radius:8px; font:inherit; }
+    input[type=tel], input[type=email] { direction:ltr; text-align:right; }
+    .main { width:100%; margin-top:16px; padding:12px; background:var(--blue); color:#fff; border:0; border-radius:8px; font:inherit; font-weight:bold; cursor:pointer; }
+    .main:disabled { opacity:.6; cursor:wait; }
+    .msg { padding:10px 12px; border-radius:8px; margin-top:12px; font-size:14px; background:#fdecea; color:var(--err); }
+    .sel-info { margin-top:14px; padding:10px 12px; background:#eef6fb; border-radius:8px; font-size:14px; }
+    .done { text-align:center; }
+    .serial { font-size:52px; font-weight:bold; color:var(--blue); margin:4px 0 10px; }
+    .done table { margin:8px auto; border-collapse:collapse; }
+    .done td { padding:8px 14px; border-bottom:1px solid var(--line); text-align:right; }
+    .done td:first-child { color:var(--muted); }
+    .muted { color:var(--muted); font-size:13px; }
+    .hidden { display:none; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 id="title">IEEE RAS BAU — حجز موعد تقديم التاسك</h1>
+    <p>اختار اليوم والوقت، وبعدين عبّي معلوماتك واضغط احجز.</p>
+  </header>
+
+  <div id="bookingView">
+    <div class="card">
+      <h2>1. اختار الموعد</h2>
+      <div class="tabs" id="tabs"></div>
+      <div class="grid" id="grid"><p class="muted">جاري تحميل المواعيد...</p></div>
+    </div>
+
+    <div class="card">
+      <h2>2. معلوماتك</h2>
+      <form id="form" novalidate>
+        <label for="name">الاسم الثلاثي</label>
+        <input id="name" autocomplete="name" required>
+        <label for="phone">رقم الهاتف</label>
+        <input id="phone" type="tel" inputmode="tel" placeholder="07XXXXXXXX" autocomplete="tel" required>
+        <label for="email">الإيميل</label>
+        <input id="email" type="email" placeholder="name@example.com" autocomplete="email" required>
+        <div class="sel-info" id="selInfo">ما اخترت موعد لسا.</div>
+        <button class="main" id="submit" type="submit">احجز</button>
+        <div id="msg" class="msg hidden"></div>
+      </form>
+    </div>
+  </div>
+
+  <div id="doneView" class="card done hidden">
+    <h2>تم الحجز ✓</h2>
+    <div class="muted">رقمك التسلسلي</div>
+    <div class="serial" id="dSerial"></div>
+    <table>
+      <tr><td>الاسم</td><td id="dName"></td></tr>
+      <tr><td>اليوم</td><td id="dDay"></td></tr>
+      <tr><td>الوقت</td><td id="dTime"></td></tr>
+    </table>
+    <p id="dMail" class="muted"></p>
+    <p class="muted">صوّر هالشاشة واحتفظ برقمك، وتعال قبل موعدك بـ 5 دقايق.</p>
+  </div>
+</div>
+
+<script>
+  var DATA = null, activeDay = 0, selected = null;
+  function $(id) { return document.getElementById(id); }
+
+  function load() {
+    google.script.run
+      .withSuccessHandler(render)
+      .withFailureHandler(function (e) { showErr('صار خطأ بتحميل المواعيد: ' + e.message); })
+      .getSlots();
+  }
+
+  function render(d) {
+    DATA = d;
+    $('title').textContent = d.title;
+    // إذا الموعد اللي كان مختاره اكتمل، شيله
+    if (selected) {
+      var s = findSlot(selected.date, selected.time);
+      if (!s || s.remaining <= 0) { selected = null; updateSel(); }
+    }
+    drawTabs();
+    drawGrid();
+  }
+
+  function findSlot(date, time) {
+    for (var i = 0; i < DATA.days.length; i++) {
+      if (DATA.days[i].date !== date) continue;
+      var sl = DATA.days[i].slots;
+      for (var j = 0; j < sl.length; j++) if (sl[j].time === time) return sl[j];
+    }
+    return null;
+  }
+
+  function drawTabs() {
+    var t = $('tabs');
+    t.innerHTML = '';
+    DATA.days.forEach(function (day, i) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'tab' + (i === activeDay ? ' active' : '');
+      b.textContent = day.label + ' ' + day.dateLabel;
+      b.onclick = function () { activeDay = i; drawTabs(); drawGrid(); };
+      t.appendChild(b);
+    });
+  }
+
+  function drawGrid() {
+    var g = $('grid');
+    g.innerHTML = '';
+    var day = DATA.days[activeDay];
+    day.slots.forEach(function (s) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      var isSel = selected && selected.date === day.date && selected.time === s.time;
+      b.className = 'slot' + (isSel ? ' sel' : '');
+      b.disabled = s.remaining <= 0;
+      var t = document.createElement('span');
+      t.className = 't';
+      t.textContent = s.label;
+      var r = document.createElement('span');
+      r.className = 'r';
+      r.textContent = s.remaining > 0 ? ('باقي ' + s.remaining + ' من ' + DATA.capacity) : 'مكتمل';
+      b.appendChild(t);
+      b.appendChild(r);
+      b.onclick = function () {
+        selected = { date: day.date, time: s.time, text: day.label + ' ' + day.dateLabel + ' — ' + s.label };
+        updateSel();
+        drawGrid();
+      };
+      g.appendChild(b);
+    });
+  }
+
+  function updateSel() {
+    $('selInfo').textContent = selected ? ('موعدك: ' + selected.text) : 'ما اخترت موعد لسا.';
+  }
+
+  function showErr(m) { var e = $('msg'); e.textContent = m; e.classList.remove('hidden'); }
+  function hideErr() { $('msg').classList.add('hidden'); }
+
+  $('form').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    hideErr();
+    var name = $('name').value.trim();
+    var phone = $('phone').value.trim();
+    var email = $('email').value.trim();
+    if (!selected) return showErr('اختار موعد من فوق أول.');
+    if (name.split(/\s+/).length < 3) return showErr('اكتب اسمك الثلاثي.');
+    if (!/^\+?\d{9,15}$/.test(phone.replace(/[\s\-()]/g, ''))) return showErr('رقم الهاتف مش صحيح.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showErr('الإيميل مش صحيح.');
+
+    var btn = $('submit');
+    btn.disabled = true;
+    btn.textContent = 'جاري الحجز...';
+    google.script.run
+      .withSuccessHandler(function (res) {
+        btn.disabled = false;
+        btn.textContent = 'احجز';
+        if (!res.ok) {
+          showErr(res.message);
+          if (res.refresh) load();
+          return;
+        }
+        showDone(res);
+      })
+      .withFailureHandler(function (e) {
+        btn.disabled = false;
+        btn.textContent = 'احجز';
+        showErr('صار خطأ: ' + e.message);
+      })
+      .book({ name: name, phone: phone, email: email, date: selected.date, time: selected.time });
+  });
+
+  function showDone(r) {
+    $('dSerial').textContent = r.serial;
+    $('dName').textContent = r.name;
+    $('dDay').textContent = r.dayLabel + ' ' + r.dateLabel;
+    $('dTime').textContent = r.timeLabel;
+    $('dMail').textContent = r.emailSent
+      ? 'بعتنالك تأكيد على إيميلك (شيك على الـ Spam إذا ما لقيته).'
+      : 'ما قدرنا نبعت إيميل التأكيد، بس حجزك انحفظ.';
+    $('bookingView').classList.add('hidden');
+    $('doneView').classList.remove('hidden');
+    window.scrollTo(0, 0);
+  }
+
+  load();
+</script>
+</body>
+</html>
