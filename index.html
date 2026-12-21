@@ -1,8 +1,9 @@
 <!DOCTYPE html>
 <html dir="rtl" lang="ar">
 <head>
-  <base target="_top">
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IEEE RAS BAU — حجز موعد تقديم التاسك</title>
   <style>
     :root { --blue:#00629B; --bg:#f3f6f9; --line:#d9e1e8; --txt:#1d2733; --muted:#5d6b78; --err:#b42318; }
     * { box-sizing:border-box; }
@@ -84,20 +85,30 @@
 </div>
 
 <script>
+  // ← رابط الـ Web App تبعك (اللي بخلص بـ /exec)
+  var API_URL = 'https://script.google.com/macros/s/AKfycbxE3EqfBVduJTIljDViyPWY8zvU-cjRfdoO0KJth69lRdM9rbvPm9HA_Tvq_3LslkMD2A/exec';
+
   var DATA = null, activeDay = 0, selected = null;
   function $(id) { return document.getElementById(id); }
 
+  // GET: بنجيب المواعيد كـ JSON
   function load() {
-    google.script.run
-      .withSuccessHandler(render)
-      .withFailureHandler(function (e) { showErr('صار خطأ بتحميل المواعيد: ' + e.message); })
-      .getSlots();
+    fetch(API_URL + '?action=slots')
+      .then(function (r) { return r.json(); })
+      .then(render)
+      .catch(function () { showErr('صار خطأ بتحميل المواعيد، حدّث الصفحة وجرّب مرة ثانية.'); });
+  }
+
+  // POST: بنبعت الحجز. ما بنحط Content-Type: application/json
+  // عشان المتصفح ما يبعث preflight request (Apps Script ما بيدعمه)
+  function sendBooking(payload) {
+    return fetch(API_URL, { method: 'POST', body: JSON.stringify(payload) })
+      .then(function (r) { return r.json(); });
   }
 
   function render(d) {
     DATA = d;
     $('title').textContent = d.title;
-    // إذا الموعد اللي كان مختاره اكتمل، شيله
     if (selected) {
       var s = findSlot(selected.date, selected.time);
       if (!s || s.remaining <= 0) { selected = null; updateSel(); }
@@ -176,8 +187,8 @@
     var btn = $('submit');
     btn.disabled = true;
     btn.textContent = 'جاري الحجز...';
-    google.script.run
-      .withSuccessHandler(function (res) {
+    sendBooking({ name: name, phone: phone, email: email, date: selected.date, time: selected.time })
+      .then(function (res) {
         btn.disabled = false;
         btn.textContent = 'احجز';
         if (!res.ok) {
@@ -187,12 +198,11 @@
         }
         showDone(res);
       })
-      .withFailureHandler(function (e) {
+      .catch(function () {
         btn.disabled = false;
         btn.textContent = 'احجز';
-        showErr('صار خطأ: ' + e.message);
-      })
-      .book({ name: name, phone: phone, email: email, date: selected.date, time: selected.time });
+        showErr('صار خطأ بالاتصال. قبل ما تعيد المحاولة، شيك على إيميلك: إذا وصلك تأكيد يعني حجزك انحفظ.');
+      });
   });
 
   function showDone(r) {
